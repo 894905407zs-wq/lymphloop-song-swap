@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "files": [
+    {
+      "path": "assets/product/carton-views.jpg",
+      "sha256": "274e7bf5caef44b28d147d4acb6c7d1a86b215b99bcf04d29c49ea52db6e03a0",
+      "bytes": 429681,
+      "roles": [
+        "product_box",
+        "default_box_reference",
+        "carton_views"
+      ]
+    },
+    {
+      "path": "assets/product/carton-hand-scale.jpg",
+      "sha256": "05fc2a7ebee811cd0589e73264715e15879193cdbf20bee90d804835d1e59c66",
+      "bytes": 307967,
+      "roles": [
+        "product_box",
+        "default_box_reference",
+        "carton_hand_scale"
+      ]
+    },
+    {
+      "path": "assets/product/sealed-packet-hand.jpg",
+      "sha256": "8b2fc46b87ac2aee8fd470c92d81975cb1ae2e30feba80d7efbd273b2ab89106",
+      "bytes": 141839,
+      "roles": [
+        "product_sachet",
+        "default_sachet_reference",
+        "sealed_packet_hand"
+      ]
+    },
+    {
+      "path": "assets/product/opened-packet-hand.jpg",
+      "sha256": "0620c4ed1dba4ad8e715d617153d2833d4c29a49f047733530df8b71a2aec9ac",
+      "bytes": 804451,
+      "roles": [
+        "product_sachet",
+        "opened_sachet_reference",
+        "opened_packet_hand"
+      ]
+    },
+    {
+      "path": "assets/lymphloop-liquid-color.jpg",
+      "sha256": "d049f44152da93c4eb930f3cf34a9591db78d34e32215d73e40fb63e32f63f7c",
+      "bytes": 107678,
+      "roles": [
+        "liquid_color_only"
+      ]
+    },
+    {
+      "path": "assets/lymphloop-formula.webp",
+      "sha256": "b542c803b75ee29b76db36a5348fd5eae6f30791209dfc59885ca1b220315344",
+      "bytes": 87568,
+      "roles": [
+        "formula_visual"
+      ]
+    },
+    {
+      "path": "assets/lymphloop-product-detail-page.png",
+      "sha256": "f1c4b6af7b053c8ac4a8bfdeec445889a8827811ccbcdbfeafd2aab1b9a2558e",
+      "bytes": 740056,
+      "roles": [
+        "screen_page_reference"
+      ]
+    },
+    {
+      "path": "assets/competitors/lymphoria-bottle-source.jpg",
+      "sha256": "0e97bc28440b65a600159bf3b400108719402d98fdd76ce57ea07c450b8b3b64",
+      "bytes": 61803,
+      "roles": [
+        "competitor_detection_only"
+      ]
+    },
+    {
+      "path": "assets/competitors/lymphoria-dropper-source.jpg",
+      "sha256": "50690da180095eab833a13d57820438940eef3e603886621ff6f752baccb1ddd",
+      "bytes": 65407,
+      "roles": [
+        "competitor_detection_only"
+      ]
+    },
+    {
+      "path": "assets/detection/lymphoria-anchor.png",
+      "sha256": "c3febc711cc710b6002c9394dffc5ba5c5e149ef86fed850c6b2d6b17133683a",
+      "bytes": 101587,
+      "roles": [
+        "competitor_detection_only",
+        "timecode_detection_anchor"
+      ]
+    },
+    {
+      "path": "assets/detection/gemini-prompt.txt",
+      "sha256": "43ee11b9bfec697fe0d2da9ac6031bbace55ba397f850abd95e1188913e8a609",
+      "bytes": 1443,
+      "roles": [
+        "timecode_detection_prompt"
+      ]
+    },
+    {
+      "path": "assets/product-profile.json",
+      "sha256": "1e1aa756808c2668de0a4bbf3ee9b7472df6b20f0bbc154d1ae1666596d51d53",
+      "bytes": 4846,
+      "roles": [
+        "product_facts"
+      ]
+    },
+    {
+      "path": "assets/fonts/LiberationSans-Bold.ttf",
+      "sha256": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173",
+      "bytes": 414456,
+      "roles": [
+        "timecode_font",
+        "audit_font"
+      ]
+    },
+    {
+      "path": "assets/fonts/LICENSE-Liberation.txt",
+      "sha256": "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b",
+      "bytes": 4414,
+      "roles": [
+        "font_license"
+      ]
+    },
+    {
+      "path": "assets/watermarks/lymphoria-fixed.json",
+      "sha256": "ec2128ad01eb0247b12e5e3799a4e2d82aed5732db4aadc247396e68ac108ba7",
+      "bytes": 1713,
+      "roles": [
+        "watermark_template"
+      ]
+    },
+    {
+      "path": "assets/watermarks/lymphoria-fixed.npz",
+      "sha256": "5c8eb8a7ab4f328c8a8285f1273a8d0acced8858e3c387ed592fe511573b81cc",
+      "bytes": 83730,
+      "roles": [
+        "watermark_template"
+      ]
+    }
+  ]
+}

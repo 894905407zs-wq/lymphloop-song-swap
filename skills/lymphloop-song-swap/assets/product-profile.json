@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "brand": "yesnap",
+  "product_name": "LymphLoop",
+  "brand_replacement": {
+    "Lymphoria": "LymphLoop"
+  },
+  "non_conflicting_terms": [
+    "lymphatic"
+  ],
+  "packaging": {
+    "outer": "teal rectangular carton",
+    "box_dimensions_cm": {
+      "width": 10,
+      "depth": 7,
+      "height": 13
+    },
+    "relative_scale": "the carton front is about as wide as an adult palm (box width fills the span between thumb and index finger, see the hand photo); never sized like the bottle it replaces; no centimetre numbers in prompts",
+    "inner": "30 flexible single-use liquid stick packs",
+    "units_per_box": 30,
+    "liquid_color": "yellow-green; refer to the real liquid photo only when independently visible",
+    "flavor_as_printed": "orange mango",
+    "stick_pack": "slim flexible teal liquid stick pack, about one index finger long and a little wider than a thumb pad, small notches on both sides under the narrow top seal; it cannot stand by itself"
+  },
+  "usage_for_action_adaptation": "the stick pack is never torn on screen. Show a sealed pack, or start the shot with an already-opened pack; drinking is the only intake action: closed lips hold the short soft opening and sip, head slightly back, the pack slowly flattens; no visible liquid, no tongue, no open mouth",
+  "ingredients_as_printed": [
+    {
+      "name": "Cleavers Herb Extract",
+      "aliases": [
+        "cleavers"
+      ],
+      "amount_mg": 150
+    },
+    {
+      "name": "Burdock Root Extract",
+      "aliases": [
+        "burdock",
+        "burdock root"
+      ],
+      "amount_mg": 120
+    },
+    {
+      "name": "Dandelion Leaf Extract",
+      "aliases": [
+        "dandelion",
+        "dandelion leaf"
+      ],
+      "amount_mg": 100
+    },
+    {
+      "name": "Bromelain",
+      "aliases": [
+        "bromelain"
+      ],
+      "amount_mg": 50
+    },
+    {
+      "name": "Echinacea Purpurea Extract",
+      "aliases": [
+        "echinacea",
+        "echinacea purpurea"
+      ],
+      "amount_mg": 80
+    },
+    {
+      "name": "Calendula Flower Extract",
+      "aliases": [
+        "calendula",
+        "calendula flower"
+      ],
+      "amount_mg": 30
+    },
+    {
+      "name": "Red Clover Flower Extract",
+      "aliases": [
+        "red clover",
+        "red clover flower"
+      ],
+      "amount_mg": 30
+    },
+    {
+      "name": "Rutin",
+      "aliases": [
+        "rutin"
+      ],
+      "amount_mg": 30
+    },
+    {
+      "name": "Turmeric Root Extract",
+      "aliases": [
+        "turmeric",
+        "turmeric root"
+      ],
+      "amount_mg": 20
+    },
+    {
+      "name": "Astragalus Root Extract",
+      "aliases": [
+        "astragalus",
+        "astragalus root"
+      ],
+      "amount_mg": 20
+    },
+    {
+      "name": "Milk Thistle Seed Extract",
+      "aliases": [
+        "milk thistle",
+        "milk thistle seed"
+      ],
+      "amount_mg": 20
+    },
+    {
+      "name": "Black Pepper Extract",
+      "aliases": [
+        "black pepper"
+      ],
+      "amount_mg": 5
+    }
+  ],
+  "example_conflicting_ingredients": [
+    "stillingia",
+    "prickly ash"
+  ],
+  "source_notes": {
+    "formula": "Transcribed from the user-provided formula image and carton back; these are supplied label facts, not independently verified efficacy claims.",
+    "label_discrepancies": "Formula artwork says 10g per packet while carton/sachet references say 8g; back renders differ in distributor/barcode. Do not infer these details, reconcile them silently, or add dose/weight claims to lyrics. Use these images for their designated visual roles.",
+    "front_6785mg": "Printed packaging text; do not equate it to the sum of listed extract masses or add a new spoken dose claim.",
+    "phone_page": "Fixed user-approved visual reference, not live pricing or shipping information.",
+    "excluded_reference": "The later six-panel composite with orange viscous liquid was explicitly rejected and is not included."
+  },
+  "physical_rules": [
+    "one product only in frame: one carton, or one stick pack, or one carton plus one stick pack",
+    "a stick pack never stands upright on its own; when put down it lies on or leans against something solid",
+    "no spoon, dropper, pipette or competitor bottle anywhere in the generated shot",
+    "the hand trajectory follows the source shot; the grip, contact points and mouth action follow the new product",
+    "the carton faces the camera with its front panel; never present the back facts panel"
+  ],
+  "reference_images": {
+    "carton": [
+      "assets/product/carton-views.jpg",
+      "assets/product/carton-hand-scale.jpg"
+    ],
+    "sealed_stick_pack": "assets/product/sealed-packet-hand.jpg",
+    "opened_stick_pack": "assets/product/opened-packet-hand.jpg",
+    "note": "real photos validated in lymphloop-swap-claude; any carton shot uploads both carton images"
+  }
+}
