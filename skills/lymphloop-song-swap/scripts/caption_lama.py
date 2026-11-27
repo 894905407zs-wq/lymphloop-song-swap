@@ -200,8 +200,8 @@ def survivors(video, held, work):
     """Readable text still sitting inside an area that was masked: {frame: [texts]}. The cleaned clip is read again by
     OCR, so a caption the inpaint missed is reported instead of being sent to the generator."""
     video = Path(video); scan_path = Path(work)/(video.stem + '.after.text.json')
-    subprocess.run([str(cc.scanner(work)), str(video), str(scan_path)], check=True, capture_output=True)
-    scan = json.loads(scan_path.read_text()); W, H = scan['width'], scan['height']; masks = {}; left = {}
+    cc.run_text_scan(video, scan_path, work)
+    scan = json.loads(scan_path.read_text(encoding='utf-8')); W, H = scan['width'], scan['height']; masks = {}; left = {}
     for d in scan['detections']:
         f = d['frame']; x, y, w, h = d['bbox']
         if f not in held or d.get('confidence', 1) < 0.5 or sum(c.isalnum() for c in d['text']) < 4: continue
@@ -279,7 +279,7 @@ def clean(clip, out, work=None, keep_audio=True, pixels=None, extra=None, policy
               'frames_left': len(left), 'texts_left': sorted({t for v in left.values() for t in v})[:20],
               'frames_left_caption': len(left_caption), 'texts_left_caption': sorted({t for v in left_caption.values() for t in v})[:20],
               'audio': 'kept' if keep_audio else 'removed', 'pixels_from': pixels['path'] if pixels else str(clip)}
-    out.with_suffix('.json').write_text(json.dumps(report, ensure_ascii=False, indent=1))
+    out.with_suffix('.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
     return report
 
 

@@ -32,7 +32,15 @@ SCAN_WORKERS = 4                                         # processes OCR-ing dis
 SPARSE_STEP = 4                                          # first pass: every 4th frame; a mark is on screen for seconds
 DENSE_PAD = 12                                           # then every frame within this many frames of a sparse hit
 TEXT = 'LYMPHLOOP'
-FONTS = ['/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Helvetica.ttc', '/Library/Fonts/Arial.ttf']
+FONTS = [
+    '/System/Library/Fonts/Supplemental/Arial.ttf',
+    '/System/Library/Fonts/Helvetica.ttc',
+    '/Library/Fonts/Arial.ttf',
+    'C:/Windows/Fonts/arial.ttf',
+    'C:/Windows/Fonts/arialbd.ttf',
+    'C:/Windows/Fonts/segoeui.ttf',
+    str(Path(__file__).resolve().parents[1] / 'assets/fonts/LiberationSans-Bold.ttf'),
+]
 
 
 def set_target(target):
@@ -157,11 +165,12 @@ def fast_scan(binary, source, work, sha256, pattern, target, n_frames, ranges=No
 
     def run_pass(name, rngs, st):
         jobs = split_ranges(rngs, workers)
+        cmd_prefix = list(binary) if isinstance(binary, (list, tuple)) else [str(binary)]
         def one(k):
             out = work/f'{name}-{k}.json'
-            subprocess.run([str(binary), str(source), str(out), sha256, pattern, target, str(st), ','.join(f'{a}-{b}' for a, b in [jobs[k]])],
+            subprocess.run([*cmd_prefix, str(source), str(out), sha256, pattern, target, str(st), ','.join(f'{a}-{b}' for a, b in [jobs[k]])],
                            check=True, capture_output=True)
-            return json.loads(out.read_text())
+            return json.loads(out.read_text(encoding='utf-8'))
         with ThreadPoolExecutor(max(1, min(workers, len(jobs)))) as ex:
             return list(ex.map(one, range(len(jobs))))
 
@@ -212,8 +221,8 @@ def edge_scan(source, out_json, work=None, step=STEP, ranges=None):
                             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', str(clip)], check=True)
             for attempt in range(3):
                 try:
-                    subprocess.run([str(scanner), str(clip), str(scan)], check=True, capture_output=True)
-                    if json.loads(scan.read_text()).get('frame_count') != len(picked):
+                    caption_clean.run_text_scan(clip, scan, work)
+                    if json.loads(scan.read_text(encoding='utf-8')).get('frame_count') != len(picked):
                         raise RuntimeError(f'Incomplete edge scan {name}: expected {len(picked)} frames')
                     break
                 except (subprocess.CalledProcessError, RuntimeError):
@@ -221,8 +230,8 @@ def edge_scan(source, out_json, work=None, step=STEP, ranges=None):
                     time.sleep(2*(attempt+1))
             record = {'key': key, 'clip_sha256': hashlib.sha256(clip.read_bytes()).hexdigest(),
                       'scan_sha256': hashlib.sha256(scan.read_bytes()).hexdigest()}
-            tmp = meta.with_suffix('.tmp'); tmp.write_text(json.dumps(record)); tmp.replace(meta)
-        for d in json.loads(scan.read_text())['detections']:
+            tmp = meta.with_suffix('.tmp'); tmp.write_text(json.dumps(record), encoding='utf-8'); tmp.replace(meta)
+        for d in json.loads(scan.read_text(encoding='utf-8'))['detections']:
             if not is_watermark_text(d['text']): continue
             # the icon sits on the left of an upright line; a box taller than wide here is vertical text read sideways
             box = lead_icon(d['bbox'], d['text']) if d['bbox'][2] >= d['bbox'][3] else d['bbox']
@@ -726,14 +735,14 @@ def position_scan(source, places, work, ranges=None, step=SPARSE_STEP, pad=DENSE
                             '-frames:v', str(len(picked)), '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', str(clip)], check=True)
             for attempt in range(3):
                 try:
-                    subprocess.run([str(scanner), str(clip), str(out)], check=True, capture_output=True)
-                    if json.loads(out.read_text()).get('frame_count') != len(picked):
-                        raise RuntimeError(f'Incomplete position OCR {name}: expected {len(picked)} frames, got {json.loads(out.read_text()).get("frame_count")}')
+                    caption_clean.run_text_scan(clip, out, work)
+                    if json.loads(out.read_text(encoding='utf-8')).get('frame_count') != len(picked):
+                        raise RuntimeError(f'Incomplete position OCR {name}: expected {len(picked)} frames, got {json.loads(out.read_text(encoding="utf-8")).get("frame_count")}')
                     break
                 except (subprocess.CalledProcessError, RuntimeError):
                     if attempt == 2: raise
                     time.sleep(2*(attempt+1))
-        actual = json.loads(out.read_text())
+        actual = json.loads(out.read_text(encoding='utf-8'))
         if actual.get('frame_count') != len(picked):
             raise RuntimeError(f'Incomplete position OCR {name}: expected {len(picked)} frames, got {actual.get("frame_count")}')
         if not cached:

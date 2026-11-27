@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List the next fixed workflow step for up to five independent video runs."""
+"""List the next fixed workflow step for independent video runs in a batch."""
 from __future__ import annotations
 
 import argparse
@@ -22,8 +22,8 @@ def load_manifest(path: Path) -> list[dict]:
     if data.get("schema_version") != SCHEMA:
         raise ValueError(f"Batch schema must be {SCHEMA}")
     items = data.get("items")
-    if not isinstance(items, list) or not 1 <= len(items) <= 5:
-        raise ValueError("A conversation batch must contain 1..5 videos")
+    if not isinstance(items, list) or not 1 <= len(items) <= 100:
+        raise ValueError("A batch manifest must contain 1..100 videos")
     if any(not isinstance(item, dict) for item in items):
         raise ValueError("Every batch item must be an object")
     ids = [item.get("id") for item in items]

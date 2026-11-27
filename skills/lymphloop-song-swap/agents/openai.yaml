@@ -1,4 +1,4 @@
 interface:
-  display_name: "LymphLoop Song Swap (音乐剧换品成片 v7.5.0)"
+  display_name: "LymphLoop Song Swap · 音乐剧换品成片 v7.6.0"
   short_description: "原生零 Gemini 时间码识别、非整数帧静默无损转 30fps CFR、100x MiniMax H3 standard 768P 换品（不走 APIMART 视频）、APIMART Suno 改词嫁接回原曲、原时间轴回剪与字幕/水印"
   default_prompt: "使用 $lymphloop-song-swap 在当前窗口独立处理本次原片：非整数帧静默无损音轨转严格 30fps CFR；按 next 依次制作并交付；视频生成固定走 100x MiniMax H3 standard 768P；原曲不重唱，仅 Suno 走 APIMART 把改动句嫁接回原曲；生成段按原片字幕时间轴重画字幕，保留镜头冲突字幕改词，漂浮水印盖 LYMPHLOOP。"

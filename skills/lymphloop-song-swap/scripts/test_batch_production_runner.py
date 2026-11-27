@@ -23,12 +23,14 @@ class BatchProductionRunnerTests(unittest.TestCase):
         ]}))
         return path
 
-    def test_manifest_allows_at_most_five_videos(self):
+    def test_manifest_allows_batch_items_within_bounds(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            self.assertEqual(len(batch.load_manifest(self.manifest(root, 5))), 5)
-            with self.assertRaisesRegex(ValueError, "1..5"):
-                batch.load_manifest(self.manifest(root, 6))
+            self.assertEqual(len(batch.load_manifest(self.manifest(root, 10))), 10)
+            with self.assertRaisesRegex(ValueError, "1..100"):
+                batch.load_manifest(self.manifest(root, 0))
+            with self.assertRaisesRegex(ValueError, "1..100"):
+                batch.load_manifest(self.manifest(root, 101))
 
     def test_batch_initializes_runs_and_returns_fixed_next_actions(self):
         with tempfile.TemporaryDirectory() as folder:

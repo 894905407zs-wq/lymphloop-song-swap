@@ -1,19 +1,65 @@
-"""100x client: talks JSON-RPC to the installed 100x MCP bridge (stdio) and uses its media.mjs for upload/download.
+"""Cross-platform 100x client (macOS + Windows): talks JSON-RPC to the installed 100x MCP bridge
+(stdio) and uses its media.mjs for upload/download.
 
-Credentials stay inside the bridge (macOS keychain `100x-codex`); this module never reads or prints them.
-Bridge location: $X100_PLUGIN, else ~/.codex/plugin-sources/100x-mcp/plugins/100x.
+Credentials stay inside the bridge; this module never reads or prints them.
+Bridge location: $X100_PLUGIN, else first existing standard plugin path under user home.
 
 CLI (free calls only):  x100.py models [--id 100x-minimax-h3] | balance | task <task_id>
 """
 from __future__ import annotations
-import json, os, subprocess, sys, threading
-from pathlib import Path
 
-PLUGIN = Path(os.environ.get("X100_PLUGIN", Path.home() / ".codex/plugin-sources/100x-mcp/plugins/100x"))
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import threading
+
 H3 = "100x-minimax-h3"
 CARD_MODEL = "100x-nano-banana-pro"
-# Node's fetch ignores HTTP(S)_PROXY unless told to; behind a proxy the bridge would otherwise time out.
-NODE_ENV = {**os.environ, "NODE_USE_ENV_PROXY": "1"}
+
+
+def _resolve_plugin_dir() -> Path:
+    env_dir = os.environ.get("X100_PLUGIN")
+    if env_dir:
+        return Path(env_dir).expanduser()
+    home = Path.home()
+    candidates = [
+        home / ".codex" / "plugin-sources" / "100x-mcp" / "plugins" / "100x",
+        home / ".gemini" / "config" / "plugins" / "100x",
+        home / ".claude" / "plugins" / "100x",
+    ]
+    for path in candidates:
+        if (path / "scripts" / "bridge.mjs").is_file():
+            return path
+    return candidates[0]
+
+
+def _node_binary() -> str:
+    env_node = os.environ.get("X100_NODE")
+    if env_node and Path(env_node).is_file():
+        return env_node
+    found = shutil.which("node")
+    if found:
+        return found
+    home = Path.home()
+    for candidate in (
+        home / ".local" / "node22" / "bin" / "node",
+        Path("C:/Program Files/nodejs/node.exe"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return "node"
+
+
+def _node_env() -> dict[str, str]:
+    # Node's fetch ignores HTTP(S)_PROXY unless told to; behind a proxy the bridge would otherwise time out.
+    return {**os.environ, "NODE_USE_ENV_PROXY": "1"}
+
+
+PLUGIN = _resolve_plugin_dir()
+NODE_ENV = _node_env()
 
 
 class X100Error(RuntimeError):
@@ -24,13 +70,24 @@ class X100Error(RuntimeError):
 
 class Client:
     def __init__(self):
-        if not (PLUGIN / "scripts/bridge.mjs").exists():
-            sys.exit(f"100x bridge not found at {PLUGIN} (set $X100_PLUGIN)")
-        self.p = subprocess.Popen(["node", str(PLUGIN / "scripts/bridge.mjs")], cwd=PLUGIN, text=True,
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=NODE_ENV)
+        plugin = _resolve_plugin_dir()
+        bridge = plugin / "scripts" / "bridge.mjs"
+        if not bridge.is_file():
+            sys.exit(f"100x bridge not found at {plugin} (set X100_PLUGIN)")
+        self.plugin = plugin
+        self.p = subprocess.Popen(
+            [_node_binary(), str(bridge)],
+            cwd=str(plugin),
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            env=_node_env(),
+        )
         self.n, self.lock = 0, threading.Lock()
         self._rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
-                                 "clientInfo": {"name": "ai-song-ad", "version": "0.1"}})
+                                 "clientInfo": {"name": "lymphloop-song-swap", "version": "7.6.0"}})
         self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
         self.p.stdin.flush()
 
@@ -38,7 +95,7 @@ class Client:
         with self.lock:
             self.n += 1
             i = self.n
-            self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n")
+            self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}, ensure_ascii=False) + "\n")
             self.p.stdin.flush()
             while True:
                 line = self.p.stdout.readline()
@@ -82,7 +139,6 @@ class Client:
     def __exit__(self, *a):
         self.close()
 
-    # convenience
     def models(self):
         return self.call("100x_list_models")["models"]
 
@@ -120,10 +176,11 @@ def variant(models: list, model_id: str, mode: str, resolution: str, aspect: str
 
 
 def upload(path: Path, seconds: float | None = None) -> str:
-    cmd = ["node", str(PLUGIN / "scripts/media.mjs"), "upload", str(path)]
+    plugin = _resolve_plugin_dir()
+    cmd = [_node_binary(), str(plugin / "scripts" / "media.mjs"), "upload", str(path)]
     if seconds is not None:
         cmd.append(f"{seconds:.3f}")
-    r = subprocess.run(cmd, capture_output=True, text=True, env=NODE_ENV)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=_node_env())
     if r.returncode:
         raise X100Error("UPLOAD", (r.stderr or r.stdout).strip()[:300])
     out = r.stdout.strip()
@@ -134,8 +191,12 @@ def upload(path: Path, seconds: float | None = None) -> str:
 
 
 def download(url: str, out: Path):
+    plugin = _resolve_plugin_dir()
     out.parent.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run(["node", str(PLUGIN / "scripts/media.mjs"), "download", url, str(out)], capture_output=True, text=True, env=NODE_ENV)
+    r = subprocess.run(
+        [_node_binary(), str(plugin / "scripts" / "media.mjs"), "download", url, str(out)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", env=_node_env(),
+    )
     if r.returncode or not out.exists():
         raise X100Error("DOWNLOAD", (r.stderr or r.stdout).strip()[:300])
 

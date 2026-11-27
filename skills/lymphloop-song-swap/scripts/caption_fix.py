@@ -28,9 +28,14 @@ import caption_clean as cc
 import caption_lama
 from runtime_state import atomic_json, file_sha256
 
-# bold sans closest to the karaoke captions (geometric bold); the packaged Liberation Sans Bold everywhere else
-FONTS = [('/System/Library/Fonts/Avenir Next.ttc', 0), ('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 0),
-         (str(Path(__file__).resolve().parents[1] / 'assets/fonts/LiberationSans-Bold.ttf'), 0)]
+# bold sans closest to the karaoke captions (geometric bold); Windows bold sans & packaged Liberation Sans Bold fallback
+FONTS = [
+    ('/System/Library/Fonts/Avenir Next.ttc', 0),
+    ('/System/Library/Fonts/Supplemental/Arial Bold.ttf', 0),
+    ('C:/Windows/Fonts/arialbd.ttf', 0),
+    ('C:/Windows/Fonts/segoeuib.ttf', 0),
+    (str(Path(__file__).resolve().parents[1] / 'assets/fonts/LiberationSans-Bold.ttf'), 0),
+]
 
 
 def tokens(text):
@@ -287,11 +292,11 @@ def word_mask(shape, words):
 def prepare(master, lyrics_map_path, graft_report_path, edit_plan_path, work, fps, frame_count, include_generated=False):
     """OCR the kept-shot frames of each changed line's sung window and list the caption lines holding a replaced word.
     Returns {'edits': {frame: [...]}, 'found', 'mapping', 'vocab', 'spans'}; apply() then redraws them frame by frame."""
-    lyrics_map = json.loads(Path(lyrics_map_path).read_text())
-    windows = json.loads(Path(graft_report_path).read_text()).get('windows', [])
+    lyrics_map = json.loads(Path(lyrics_map_path).read_text(encoding='utf-8'))
+    windows = json.loads(Path(graft_report_path).read_text(encoding='utf-8')).get('windows', [])
     mapping = word_map(lyrics_map)
     vocab = lyric_vocab(lyrics_map)
-    plan = json.loads(Path(edit_plan_path).read_text()) if edit_plan_path else {}
+    plan = json.loads(Path(edit_plan_path).read_text(encoding='utf-8')) if edit_plan_path else {}
     generated = [(round(float(r['source_start']) * fps), round(float(r['source_end']) * fps)) for r in plan.get('replacements', [])]
     spans = spans_to_check(windows, fps, frame_count, [] if include_generated else generated)
     edits, found = {}, []

@@ -102,12 +102,11 @@ class Backend:
 
 def _load_x100_module():
     node_bin = Path.home() / ".local" / "node22" / "bin"
-    if node_bin.is_dir() and str(node_bin) not in os.environ.get("PATH", "").split(":"):
-        os.environ["PATH"] = f"{node_bin}:{os.environ.get('PATH', '')}"
-    candidates = []
+    if node_bin.is_dir() and str(node_bin) not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = f"{node_bin}{os.pathsep}{os.environ.get('PATH', '')}"
+    candidates = [Path(__file__).resolve().parent]
     if os.environ.get("X100_CLIENT_DIR"):
-        candidates.append(Path(os.environ["X100_CLIENT_DIR"]))
-    candidates.append(Path(__file__).resolve().parent)  # bundled x100.py
+        candidates.insert(0, Path(os.environ["X100_CLIENT_DIR"]).expanduser())
     candidates += sorted(Path.home().glob(".*/skills/ai-song-ad/scripts"))
     for folder in candidates:
         if (folder / "x100.py").is_file():

@@ -1,7 +1,6 @@
 {
   "name": "lymphloop-song-swap",
   "displayName": "LymphLoop Song Swap",
-  "version": "7.5.0",
-  "description": "Replace competitor musical video ads with yesnap LymphLoop using native timecode detection, 100x MiniMax H3 (standard 768P) video reference, silent lossless-audio 30fps CFR normalization, and APIMART Suno lyric grafting.",
-  "repository": "https://github.com/894905407zs-wq/lymphloop-song-swap"
+  "version": "7.6.0",
+  "description": "Replace competitor musical video ads with yesnap LymphLoop using native timecode detection, 100x MiniMax H3 (standard 768P) video reference, silent lossless-audio 30fps CFR normalization, and APIMART Suno lyric grafting."
 }

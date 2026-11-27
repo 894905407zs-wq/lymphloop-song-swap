@@ -105,6 +105,36 @@ def template_scan(source, out_dir, target, info, pattern):
             'scores': data['template']['places']}
 
 
+def watermark_scanner_cmd(out_dir: Path) -> list[str]:
+    """Return command prefix for watermark OCR (macOS Vision binary or cross-platform ocr_scan.py)."""
+    import os
+    import tempfile
+    import caption_clean as cc
+    from portable_lock import exclusive_file_lock
+
+    if not cc.use_vision_ocr():
+        return [sys.executable, str(HERE / 'ocr_scan.py'), 'watermark']
+    binary = out_dir / 'scan_watermark'
+    swift = HERE / 'scan_watermark.swift'
+    if not binary.is_file() or binary.stat().st_mtime < swift.stat().st_mtime:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with exclusive_file_lock(out_dir / '.scan_watermark.lock'):
+            if not binary.is_file() or binary.stat().st_mtime < swift.stat().st_mtime:
+                fd, tmp_name = tempfile.mkstemp(dir=out_dir, prefix='.scan_watermark.')
+                os.close(fd)
+                tmp = Path(tmp_name)
+                try:
+                    subprocess.run(['swiftc', '-O', str(swift), '-o', str(tmp)], check=True)
+                    os.replace(tmp, binary)
+                finally:
+                    if tmp.exists():
+                        try:
+                            tmp.unlink()
+                        except OSError:
+                            pass
+    return [str(binary)]
+
+
 def scan(source, out_dir, target='LYMPHORIA', ocr=False):
     source, out_dir = Path(source).resolve(), Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -113,11 +143,8 @@ def scan(source, out_dir, target='LYMPHORIA', ocr=False):
     if not ocr and (done := template_scan(source, out_dir, target, info, pattern)):
         return done
     W, H = int(info['video']['width']), int(info['video']['height'])
-    binary = out_dir / 'scan_watermark'
-    swift = HERE / 'scan_watermark.swift'
-    if not binary.is_file() or binary.stat().st_mtime < swift.stat().st_mtime:
-        subprocess.run(['swiftc', '-O', str(swift), '-o', str(binary)], check=True)
-    data = wb.fast_scan(binary, source, out_dir / 'scan_parts', file_sha256(source), pattern, target, int(info['frame_count']))
+    scanner_cmd = watermark_scanner_cmd(out_dir)
+    data = wb.fast_scan(scanner_cmd, source, out_dir / 'scan_parts', file_sha256(source), pattern, target, int(info['frame_count']))
     for d in data.get('detections', []):
         if d.get('classification') in (None, '', 'unreviewed'):
             d['classification'] = 'floating_overlay' if wb.is_watermark_text(d.get('text', '')) else 'printed_label_keep'
@@ -174,7 +201,7 @@ def timeline(source_info, video_info, recut_report, edit_plan, fps):
 def plan_for(scan_path, source, kept_frame_ranges, width, height, edit_plan=None, work=None):
     """Per OUTPUT frame stamp plan for a film cut from the source by `kept_frame_ranges` (no video needed: the single
     encode of render_graft_recut.py applies it with watermark_brand.apply_stamps)."""
-    data = json.loads(Path(scan_path).read_text())
+    data = json.loads(Path(scan_path).read_text(encoding='utf-8'))
     wb.set_target(data.get('target') or 'LYMPHORIA')
     if data.get('source_sha256') != file_sha256(source):
         raise SystemExit('scan belongs to another source')
@@ -183,7 +210,7 @@ def plan_for(scan_path, source, kept_frame_ranges, width, height, edit_plan=None
     out_frames = sum(b - a for a, b in kept_frame_ranges)
     vid_info = {'frame_count': out_frames, 'video': {'width': width, 'height': height}}
     tl = timeline(src_info, vid_info, {'kept_frame_ranges': kept_frame_ranges},
-                  json.loads(Path(edit_plan).read_text()) if edit_plan else None, fps)
+                  json.loads(Path(edit_plan).read_text(encoding='utf-8')) if edit_plan else None, fps)
     source_plan = wb.plan(data, width, height)
     if source_plan['frames']:
         wb.orient_tracks(source_plan, source, Path(work or Path(scan_path).parent))

@@ -45,14 +45,20 @@ git -C ~/.gemini/config/plugins/lymphloop-song-swap pull
 
 初始化命令（在 `skills/lymphloop-song-swap` 目录下运行）：
 
+macOS / Linux：
+
 ```bash
-python3 scripts/bootstrap.py
+python3 scripts/bootstrap.py --non-interactive --skip-credentials
+python3 scripts/credentials.py set apimart
+.venv/bin/python scripts/launch.py workflow.py doctor
 ```
 
-初始化后自检：
+Windows（PowerShell，会自动安装跨平台 `rapidocr-onnxruntime` 替代 macOS Vision OCR）：
 
-```bash
-.venv/bin/python scripts/launch.py workflow.py doctor
+```powershell
+py -3 scripts\bootstrap.py --non-interactive --skip-credentials
+py -3 scripts\credentials.py set apimart
+.venv\Scripts\python.exe scripts\launch.py workflow.py doctor
 ```
 
 也可以直接让 Antigravity 来做：安装后对它说“按 portable-setup.md 初始化 lymphloop-song-swap”。细节见 [portable-setup.md](skills/lymphloop-song-swap/references/portable-setup.md) 和 [api-and-credentials.md](skills/lymphloop-song-swap/references/api-and-credentials.md)。

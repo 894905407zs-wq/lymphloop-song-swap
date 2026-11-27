@@ -371,8 +371,8 @@ def draw_lines(img, lines, style, mapping):
 
 def prepare(master, source, edit_plan_path, lyrics_map_path, work, fps):
     """The caption events of every generated span and the film's caption style; apply() draws them per frame."""
-    plan = json.loads(Path(edit_plan_path).read_text())
-    lyrics_map = json.loads(Path(lyrics_map_path).read_text())
+    plan = json.loads(Path(edit_plan_path).read_text(encoding='utf-8'))
+    lyrics_map = json.loads(Path(lyrics_map_path).read_text(encoding='utf-8'))
     run_dir = Path(edit_plan_path).parent
     spans = sorted((round(float(r['source_start']) * fps), round(float(r['source_end']) * fps), r['id'])
                    for r in plan.get('replacements', []))

@@ -6,3 +6,4 @@ faster-whisper==1.2.1
 av==16.0.1
 opencv-python-headless==5.0.0.93
 onnxruntime==1.31.1
+rapidocr-onnxruntime==1.4.4; sys_platform != "darwin"

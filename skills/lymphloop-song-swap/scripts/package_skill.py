@@ -13,15 +13,15 @@ TOP={'SKILL.md','README.md','THIRD_PARTY_NOTICES.md','requirements.txt','.gitign
 ASSETS=set(CATALOG)|{MANIFEST}
 BINARY_ASSETS={name for name in CATALOG if Path(name).suffix.lower() in {'.png','.jpg','.webp','.ttf','.npz'}}
 SCRIPTS=set("""
-align_shots.py analyze_video_gemini.py asset_registry.py competitor.py flash_screen.py media_pipeline.py watermark_brand.py watermark_stamp.py watermark_template.py scan_watermark.swift batch_production_runner.py
+agent_native.py align_shots.py analyze_video_gemini.py asset_registry.py competitor.py flash_screen.py media_pipeline.py watermark_brand.py watermark_stamp.py watermark_template.py scan_watermark.swift batch_production_runner.py
 bootstrap.py
-credentials.py frame_audit.py generation_runtime.py gemini_detect.py launch.py media_preparation.py
+credentials.py frame_audit.py generation_runtime.py gemini_detect.py launch.py media_preparation.py ocr_scan.py x100.py
 source_product_detection.py test_source_product_detection.py test_gemini_detect.py scan_text.swift
 package_skill.py portable_lock.py production_guard.py production_orchestrator.py
 caption_clean.py caption_copy.py caption_fix.py caption_render.py caption_lama.py ingredient_detect.py brand_text_fix.py prompt_skeleton.py reference_video.py render_graft_recut.py runtime_state.py
 lyric_changes.py suno_graft.py transcribe_audio.py
 workflow.py
-test_batch_production_runner.py test_frame_audit.py
+test_agent_native.py test_batch_production_runner.py test_frame_audit.py test_windows_compat.py
 test_generation_runtime.py test_integration.py test_media_preparation.py
 test_portable_assets.py test_portable_bootstrap.py test_portable_lock.py
 test_production_guard.py test_production_stage_guard.py test_production_orchestrator.py test_runtime_integration.py

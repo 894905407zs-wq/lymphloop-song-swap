@@ -1,23 +1,31 @@
-# 接口与安全接入
+# 接口与凭据接入
 
-每台设备单独隐藏输入官方Google Gemini、APIMART密钥；读取环境变量或系统凭据库，不写明文文件，不放聊天、命令参数、日志或分享包。已有本机凭据可读取复用，无需改动原技能。凭据存在不等于余额、权限与服务健康已确认。
+本技能采用清晰的服务分工，各渠道严禁混用或静默切换：
+
+| 环节 | 服务渠道 | 说明 |
+|---|---|---|
+| 原片竞品/成分识别、单段画面事实、水印复核、音频选优与终审 | **Antigravity 原生 `read_file`**（零外部 API） | 默认完全不调用外部 Google Gemini / Flash / Aiberm，无需 `GEMINI_API_KEY` |
+| 视频参考生成（换画面） | **仅 100x 渠道**（`--channel x100`） | 默认 **`100x-minimax-h3`** / **`standard`** / **`768P`** / `9:16` / `reference` 模式 / 4～15 整数秒；**禁用外部 APIMART 视频生成** |
+| 唱词局部重唱嫁接（Suno） | **仅 APIMART**（`https://api.apimart.ai/v1`） | 仅由 `suno_graft.py` 调用，负责音频上传、`uploadTask` 与 `replaceMusic` |
+
+## 凭据管理
+
+密钥只通过环境变量或系统钥匙串读取，严禁写入明文文件、聊天记录、命令参数、日志或打包产物。
 
 ```text
-PYTHON scripts/credentials.py set gemini
 PYTHON scripts/credentials.py set apimart
 PYTHON scripts/credentials.py status all
 ```
 
-原片检测**固定**官方Google Files API、`gemini-3.1-pro-preview`、温度0，由 `gemini_detect.py` 提交包内固定提示词、锚点与时间码视频。每段画面事实由 `analyze_video_gemini.py --stage reverse` 调用。v7 起音频不再调 Gemini：改词由 agent 看原片 ASR 写（`lyric_changes.py`）。两套接口各司其职；故障时只恢复同一请求，不自动切换通道。凭据输入统一使用 `credentials.py set`。
+- **100x 渠道**：通过本机 `x100` 客户端凭据接入（`X100_CLIENT_DIR` 或默认客户端目录），无需 APIMART Key。单段参考视频限制 **≤19 MB**（100x 硬上限 20 MB，预留余量）。
+- **APIMART Suno**：读取 `APIMART_API_KEY` 或钥匙串 `apimart` 凭据。由 `suno_graft.py` 调用：
+  1. `POST /uploads/audios?retention_days=3`（multipart，≤15 MB，返回公网 URL）
+  2. `POST /music/generations/uploadTask`（仅传 `audioFilePath`；单次上传音频上限 8 分钟，超长视频按 [音频流程](audio-workflow.md) 切 `<8min` 无损段）
+  3. `POST /music/generations/replaceMusic`（按改动窗口传 `task_id`、`audio_index=1`、`start_s`、`end_s`、`prompt`、`infill_lyrics`、`tags`、`audio_format=wav`）
+  4. `GET /music/tasks/{task_id}` 轮询（结果在 `data.result.music[]`，`cost` 为美元）
 
-```text
-PYTHON scripts/launch.py analyze_video_gemini.py CLIP.mp4 --stage reverse --product-form sachet --image PERSON.jpg --image SCENE.jpg --prompt-file REQUEST.txt --output RESULT.json --response-json --reuse-verified --allow-upload
-```
+## 付费与恢复守则
 
-通用Aiberm分析器的输入和图片内联合计上限14MiB；超限用完整时长压缩副本，不截去待分析内容。官方检测使用Files API上传时间码视频，不套用Aiberm内联限制。两者仅STOP/完整合法响应可复用，MAX_TOKENS/空响应不是完成。失败保留原响应，不重复运行全流程；结果未知时先核对，不能盲目重复付费提交。不要把“文档要求一次正确”说成能保证模型必然正确。
-
-通用分析器只有 `--stage reverse`，须给当前片段的 `--prompt-file`。
-
-视频生成**固定只走 100x 渠道**（`--channel x100` / `REPLACE_PRODUCT_GEN_CHANNEL=x100`，默认模型 **`100x-minimax-h3`**、线路 **`standard`**、分辨率 **`768P`**、画幅 `9:16`、`reference` 模式、4～15整数秒，由 `workflow.py generate` 队列提交；单段参考视频限制 ≤19 MB；**禁用外部 APIMART 视频生成**）。**只有 Suno 唱词嫁接走 APIMART** `https://api.apimart.ai/v1`，由 `suno_graft.py` 调用：`POST /uploads/audios?retention_days=3`（multipart file，≤15 MB，返回公网url）→ `POST /music/generations/uploadTask`（只传 audioFilePath）→ 每个改动窗口 `POST /music/generations/replaceMusic`（task_id、audio_index=1、start_s、end_s、prompt、infill_lyrics、tags、audio_format=wav），统一 `GET /music/tasks/{task_id}` 轮询；结果在 data.result.music[]，cost 字段为美元。整首重唱路径已删除。请求参数以脚本现有实现为准；变更模型或供应商必须明确说明。
-
-`--allow-upload/--allow-submit` 只能在已有用户授权范围内使用。生成账本防止重复收费，中断用原输出目录恢复；POST状态不明先核对，不能以“网络重试”为由盲目再提交。新内容尝试每段最多4次，查询和重新下载不消耗生成尝试次数。服务级故障与内容不合格分开记录。
+- `--allow-upload` / `--allow-submit` 仅在用户已授权范围内使用。
+- 生成账本（`generation-ledger.json` / `graft-ledger.json`）负责幂等防重；中断后直接在原目录恢复，POST 结果不明时先核对远端状态，绝不以“网络重试”为由盲目二次付费。
+- 单段内容重试最多 4 次（首次 + 3 次）；远端查询与重新下载不消耗尝试次数。服务故障（余额/权限/限流/接口报错）与内容不合格分开如实记录。

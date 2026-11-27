@@ -18,15 +18,26 @@ Only the reference sent to the generator is cleaned; the source master is untouc
 The CLI defaults (480 short edge, silent output) are legacy; the pipeline does not use them.
 """
 from __future__ import annotations
-import argparse, json, os, subprocess, sys
+import argparse, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np, cv2
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from portable_lock import exclusive_file_lock  # noqa: E402
 from workflow import media_tools as _media_tools  # noqa: E402
 FFMPEG, FFPROBE = _media_tools(False)   # this skill's private media runtime
 PAD_X, PAD_Y, HOLD = 10, 8, 6
+
+
+def use_vision_ocr() -> bool:
+    """Use native macOS Vision when available unless rapidocr is explicitly requested."""
+    forced = os.environ.get('REPLACE_PRODUCT_OCR_BACKEND', '').strip().lower()
+    if forced == 'rapidocr':
+        return False
+    if forced == 'vision':
+        return True
+    return sys.platform == 'darwin' and bool(shutil.which('swiftc'))
 
 
 def probe(path):
@@ -37,22 +48,41 @@ def probe(path):
 
 
 def scanner(work):
-    """The compiled OCR binary, (re)built atomically under a lock. Threads that OCR in parallel (review, select,
-    captions run 4-12 at once) used to rebuild it together whenever the .swift was newer -- after every skill sync --
-    and one ran the half-written file: "scan_text ... returned non-zero exit status 1" (2026-11-20 film 1753, four
-    times, never reproducible by hand)."""
-    import fcntl, os, tempfile
-    binary = Path(work)/'scan_text'
-    src = HERE/'scan_text.swift'
-    if binary.is_file() and binary.stat().st_mtime >= src.stat().st_mtime: return binary
+    """Return the active OCR executable/script path (macOS Vision binary or cross-platform ocr_scan.py)."""
+    if not use_vision_ocr():
+        return HERE / 'ocr_scan.py'
+    binary = Path(work) / 'scan_text'
+    src = HERE / 'scan_text.swift'
+    if binary.is_file() and binary.stat().st_mtime >= src.stat().st_mtime:
+        return binary
     Path(work).mkdir(parents=True, exist_ok=True)
-    with open(Path(work)/'.scan_text.lock', 'w') as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    with exclusive_file_lock(Path(work) / '.scan_text.lock'):
         if not binary.is_file() or binary.stat().st_mtime < src.stat().st_mtime:
-            tmp = Path(tempfile.mkstemp(dir=work, prefix='.scan_text.')[1])
-            subprocess.run(['swiftc', '-O', str(src), '-o', str(tmp)], check=True, capture_output=True)
-            os.replace(tmp, binary)
+            fd, tmp_name = tempfile.mkstemp(dir=work, prefix='.scan_text.')
+            os.close(fd)
+            tmp = Path(tmp_name)
+            try:
+                subprocess.run(['swiftc', '-O', str(src), '-o', str(tmp)], check=True, capture_output=True)
+                os.replace(tmp, binary)
+            finally:
+                if tmp.exists():
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
     return binary
+
+
+def scanner_cmd(work) -> list[str]:
+    """Return the command prefix to run text OCR on a clip."""
+    if not use_vision_ocr():
+        return [sys.executable, str(HERE / 'ocr_scan.py'), 'text']
+    return [str(scanner(work))]
+
+
+def run_text_scan(video, scan_path, work) -> None:
+    """Run text OCR over `video` and write the scan JSON to `scan_path`."""
+    subprocess.run([*scanner_cmd(work), str(Path(video).resolve()), str(scan_path)], check=True, capture_output=True)
 
 
 def is_caption(box, width, height):
@@ -106,8 +136,8 @@ def caption_frames(video, work, spoken=None):
     packet print ("yesnap", "6785mg") on a close-up is not mistaken for a caption."""
     work = Path(work); work.mkdir(parents=True, exist_ok=True)
     scan_path = work/(Path(video).stem + '.text.json')
-    subprocess.run([str(scanner(work)), str(Path(video).resolve()), str(scan_path)], check=True, capture_output=True)
-    scan = json.loads(scan_path.read_text())
+    run_text_scan(video, scan_path, work)
+    scan = json.loads(scan_path.read_text(encoding='utf-8'))
     words = spoken_words(spoken) if spoken else None
     hits = [d for d in scan['detections'] if is_caption(d['bbox'], scan['width'], scan['height']) and (words is None or spoken_caption(d['text'], words))]
     frames = {d['frame'] for d in hits}
@@ -124,8 +154,8 @@ def _scan(video, work):
     work = Path(work); work.mkdir(parents=True, exist_ok=True)
     scan_path = work/(Path(video).stem + '.text.json')
     if not scan_path.is_file() or scan_path.stat().st_mtime < Path(video).stat().st_mtime:
-        subprocess.run([str(scanner(work)), str(Path(video).resolve()), str(scan_path)], check=True, capture_output=True)
-    return json.loads(scan_path.read_text())
+        run_text_scan(video, scan_path, work)
+    return json.loads(scan_path.read_text(encoding='utf-8'))
 
 
 def leftover_overlay_frames(video, source_clip, work, pattern=None):
@@ -152,8 +182,8 @@ def clean(clip, out, work=None, short_edge=480, keep_audio=False, pixels=None, s
     clip, out = Path(clip).resolve(), Path(out).resolve()
     work = Path(work or out.parent/'caption_work').resolve(); work.mkdir(parents=True, exist_ok=True)
     scan_path = work/(clip.stem + '.text.json')
-    subprocess.run([str(scanner(work)), str(clip), str(scan_path)], check=True, capture_output=True)
-    scan = json.loads(scan_path.read_text())
+    run_text_scan(clip, scan_path, work)
+    scan = json.loads(scan_path.read_text(encoding='utf-8'))
     if spoken:
         words = spoken_words(spoken)
         scan = {**scan, 'detections': [d for d in scan['detections'] if spoken_caption(d['text'], words)]}
@@ -197,7 +227,7 @@ def clean(clip, out, work=None, short_edge=480, keep_audio=False, pixels=None, s
     report = {'type': 'lymphloop_caption_clean', 'source': str(clip), 'output': str(out), 'frames': i, 'frames_cleaned': touched,
               'frames_with_ocr_captions': len(raw), 'caption_texts': texts[:40], 'output_size': [sw, sh], 'audio': 'kept' if keep_audio else 'removed',
               'pixels_from': pixels['path'] if pixels else str(clip)}
-    out.with_suffix('.json').write_text(json.dumps(report, ensure_ascii=False, indent=1))
+    out.with_suffix('.json').write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding='utf-8')
     return report
 
 

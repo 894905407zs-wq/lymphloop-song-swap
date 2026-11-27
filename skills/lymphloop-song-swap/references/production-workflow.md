@@ -1,37 +1,35 @@
 # 唯一执行入口
 
-从当前技能根目录运行；PYTHON是本机可用Python 3.10+，下层脚本统一经launch使用私有环境。此入口指挥Agent，不在后台替Agent调用推理模型。
-
-本版本只接受 `replace-product-timecode-production-run-v2` 新run。不导入、重写或迁移原v6.0.1或含字幕制作阶段的旧run；旧任务与产物保留，不自动重跑。不要调用其他技能目录下的脚本或借用其运行目录。
+从当前技能根目录运行；`PYTHON` 为本机隔离环境 Python（`$SKILL/.venv/bin/python`），所有生产脚本统一经 `scripts/launch.py` 调用。
 
 ```text
 PYTHON scripts/launch.py production_orchestrator.py init INPUT.mp4 --run RUN
 PYTHON scripts/launch.py production_orchestrator.py next --run RUN
 ```
 
-每条视频唯一顺序：visual_detection → visual → audio → hard_recut → final_audit → deliver。多条之间没有阶段屏障，允许一条做检测、另一条已在嫁接音频。所有生产脚本经launch调用；不得绕开阶段检查直接启动后续收费/制作步骤。
-`next` 给出本步inputs、outputs、reference、command和after_completion。可执行command直接执行；语义步骤按reference完成，不能把null命令当作已完成。已有回执先绑定/校验，不重复生产；填写返回的receipt_template，不能复制示例的PASS当真实审核。
+- **非整数帧率 / VFR 自动规范化**：`init` 遇到非整数帧率（如 `29.97fps`、`23.976fps`）或 VFR 原片时，自动静默以无损音轨（`-c:a copy` / 无损 `alac`）转为严格 `30fps` CFR（`RUN/normalized-source-cfr30.mp4`）并绑定为当前 run 的统一源片，后续 5 个阶段无缝执行，不再阻塞询问。
+- **固定阶段顺序**：`visual_detection → visual → audio → hard_recut → final_audit → deliver`。多条视频之间无全局屏障，各条独立推进，禁止绕过阶段门禁直接触发后续收费步骤。
+- `next` 返回本步 `inputs`、`outputs`、`reference`、`command` 与 `after_completion`。有 `command` 直接执行；`command` 为 `null` 表示需由当前 Agent 按对应文档完成看听与判断并写出回执，不能跳过。
 
-| 阶段 | 默认结果位置 |
+| 阶段 | 默认回执路径 |
 |---|---|
-| visual_detection | visual-detection/visual-detection-gate.json（检测程序自动产生） |
-| visual | visual/visual-gate.json |
-| audio | audio/audio-gate.json |
-| hard_recut | recut/hard-recut-gate.json |
-| final_audit | final-audit.json |
+| `visual_detection` | `visual-detection/visual-detection-gate.json`（`finalize` 自动生成） |
+| `visual` | `visual/visual-gate.json` |
+| `audio` | `audio/audio-gate.json` |
+| `hard_recut` | `recut/hard-recut-gate.json` |
+| `final_audit` | `final-audit.json` |
 
 ```text
 PYTHON scripts/launch.py production_orchestrator.py bind --run RUN --stage STAGE --receipt RECEIPT.json
 PYTHON scripts/launch.py production_orchestrator.py next --run RUN
 ```
 
-未检测到竞品时，next指向prepare-passthrough，直接沿用原画面；不造空生成任务，仍完成音频嫁接与原时间轴回剪。各脚本自动生成的报告优先直接用，不人工再造同内容文件。
+- 未检测到竞品时，`next` 指向 `prepare-passthrough`，直接沿用原画面，跳过视频生成，照常完成音频嫁接与原时间轴回剪。
+- 第一步按 [时间码识别](source-product-detection.md) 完成烧码代理、原生召回与逐帧锁边；后续画面用无时间码原片；视频生成固定走 100x `100x-minimax-h3`（`standard`/`768P`，4～15 整数秒向上适配，不走外部 APIMART）；嫁接音频仅 Suno 走 APIMART 并沿用原片时间轴，成片只减去整句删除的促销段。
 
-第一步按[时间码识别](source-product-detection.md)：`init` 遇到非整数帧率或 VFR 原片时自动静默无损音轨转为严格 `30fps` CFR（`RUN/normalized-source-cfr30.mp4`）并绑定后续全流程；制作时间码代理并核对映射 → 原生召回候选 → agent 候选局部复核 → 导出锁定区间。后续画面用无时间码原片；视频生成默认走 100x `100x-minimax-h3` `standard` `768P`（4～15整数秒向上适配，不走外部 APIMART）；嫁接音频仅 Suno 走 APIMART 并沿用原片时间轴，成片只减去整句删除的促销段。
+## 恢复：只重做变化处
 
-## 恢复，只处理变化处
-
-status/next是轻量查询，不每次重新读完整视频、全部历史文件或再次审核。完成某步时验证该步；正式交付时统一深核验一次。
+`status` / `next` 为轻量查询，不重读全片；单步完成时验证该步，正式 `deliver` 时统一深核验一次。
 
 ```text
 PYTHON scripts/launch.py production_orchestrator.py status --run RUN
@@ -40,13 +38,12 @@ PYTHON scripts/launch.py production_orchestrator.py resume --run RUN --stage har
 PYTHON scripts/launch.py production_orchestrator.py verify --run RUN
 ```
 
-resume撤销指定步及下游的登记，将本任务旧回执保存在RUN/history，保留所有素材、提示词、缓存和付费账本；next给重渲染分配稳定的revision输出路径，不覆盖旧成片，也不再次绑定失效回执。按next模板的实际路径执行，不硬抄文档示例旧路径。语义未变且哈希一致的子镜头继续复用；不因某个坏镜头新建整条run。本版本run可用verify补缓存，不重新生成；其他技能的run不能这样导入。若仅文件时间戳变化，可verify确认字节与绑定仍一致；不要把触碰文件等同必须重新付费。
+- `resume` 撤销指定阶段及下游登记，旧回执归档至 `RUN/history`，保留所有已生成素材、提示词、缓存与付费账本；`next` 为重渲染分配新的 revision 路径，不覆盖旧成片。
+- 语义未变且哈希一致的子镜头直接复用；单镜穿帮不重建整条 run。若仅文件时间戳变化，用 `verify` 核验字节一致即可，不必重新付费。同一 run 不能更换原片。
 
-同一run不能换原片，源变了应另建run。新窗口的新批次仍遵循本技能同一路径，不是接力执行旧批次。内部进度用于当前任务防重复和局部恢复，不把打包进度/跨设备迁移列为用户必要步骤。
+## 批量并发与隔离
 
-## 多条隔离，同一窗口完成
-
-批量只是最多5个独立run，`batch_production_runner.py`只提供init/next/status，不代替Agent执行，也不建立全局阶段或任意argv/DAG。manifest使用 `video-production-batch-v2`，例如：
+批量任务由多个彼此独立的 run 组成，并发数按本机 CPU 核心预算控制（为系统预留约 4 核，每个 worker 限 2 线程）。`batch_production_runner.py` 提供 `init / next / status` 摘要查询，manifest 使用 `video-production-batch-v2`：
 
 ```json
 {"schema_version":"video-production-batch-v2","items":[
@@ -60,30 +57,23 @@ PYTHON scripts/launch.py batch_production_runner.py init BATCH.json --batch-run 
 PYTHON scripts/launch.py batch_production_runner.py next BATCH.json --batch-run BATCH_DIR
 ```
 
-路径相对manifest解析；每条run不能相同或互相嵌套，人物帧、提示词、回执和付费账本各归本条。初始化新源先做一次轻量媒体有效性检查，损坏输入单独报错；查询进度不反复探测媒体。批次状态只是各run的摘要，不是第二套执行状态。报告 `groups.ready/attention/delivered` 和 `continue_ids`；`partial_attention` 不意味着停止整批，继续所有可推进项。只有全部交付才是 `delivered`。
+- 每条 `run` 目录必须互不相同且不嵌套；单条异常只隔离该条（`partial_attention`），其余健康条目持续推进直到交付。
+- 可并发不同 run 的 API 调用及同 run 内的生成队列，不允许同一 run 多个执行者同时写状态。
 
-一条完成当前步骤后立即取自己的下一步，不等最慢视频。单条报错只隔离该条，保留已完成素材，继续健康项；没有合格替补的内容失败或真实接口阻塞如实报告，不能伪造回执。等待远端任务时可推进其他条，不能反复提交已有任务。
+## 最终接缝检查与交付
 
-每条内部仍按next指示顺序；可并发不同run的API及同run当前阶段的镜头队列，不允许同一run多个执行者同时改状态。错误恢复只用本条resume/现有账本，不创建另一条流程。当前窗口持续处理所有可执行项，最后列出成片及逐条阻塞原因，不要求用户换窗口接力，也不把单条阻塞标为整批成功。
+Agent 直接用 `read_file` 看听**成片的实际编辑接缝**：每个替换段的进出点、删除段剪切点、黄色高亮字幕与切点后字幕残尾，同时用 `read_file` 真听并配合本机 `medium` 听写核验每处改词句是否唱出新词与 `LymphLoop`。用回剪报告的 `kept_frame_ranges` 把原片时间换算到成片时间；无需全片重扫。发现问题回对应阶段修（画面回 `visual`、唱词回 `audio` 重提该窗口、字幕/水印回 `hard_recut`）。
 
-正式入口在上传/收费/渲染之前检查该run当前阶段，且拒绝一个制作命令混用不同run。产物写在本条run内；共享固定产品图不受影响。已有Suno任务查询/下载和已完成Mini任务的重下载不是新制作。
-
-## 一次最终检查与交付
-
-Agent 只看**成片的实际编辑接缝**：每个生成段的进出点、删除段剪切点，用本机 medium 听写一遍每处改词句，看品牌名是否唱出（agent 不能真听，写听写结果）。用回剪报告里的 `kept_frame_ranges` 把原片时间换算到成片时间。不全片重扫竞品、不重看所有生成帧。发现问题只回对应阶段修（画面回 visual、唱词回 audio 重提那个窗口、字幕/水印回 hard_recut）。
-
-按 next 给的 `final-check-v3` 模板填写：
+按 `next` 模板填写 `RUN/final-audit.json`（`final-check-v3`）：
 
 ```json
 {"schema_version":"final-check-v3","reviewer":"agent","status":"PASS","final_video_sha256":"…",
- "seams_checked":[209.03,215.27,468.5],"findings":[],"known_defects":["7:31 那句 LymphLoop 唱得含糊"]}
+ "seams_checked":[209.03,215.27,468.5],"findings":[],"known_defects":["7:31 那句 LymphLoop 唱得略有口糊"]}
 ```
 
-门禁核：绑定成片、`seams_checked` 非空、`findings` 为空。`known_defects` 原样带进交付记录，交付时告诉用户。
+门禁校验：绑定成片、`seams_checked` 非空、`findings` 为空；`known_defects` 原样写入交付回执并如实告知用户。
 
 ```text
 PYTHON scripts/launch.py production_orchestrator.py bind --run RUN --stage final_audit --receipt RUN/final-audit.json
 PYTHON scripts/launch.py production_orchestrator.py deliver --run RUN --output FINAL.mp4
 ```
-
-deliver 复核各阶段绑定后交付成片 MP4。
