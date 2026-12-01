@@ -38,8 +38,32 @@ FONTS = [
 ]
 
 
+WORD = r"[A-Za-z0-9áéíóúñüÁÉÍÓÚÑÜ']+"
+BOUNDARY = '|'          # sentence/clause punctuation in a lyric line, kept as one token so diffs cannot cross it
+
+
 def tokens(text):
-    return re.findall(r"[A-Za-z0-9áéíóúñüÁÉÍÓÚÑÜ']+", text)
+    return re.findall(WORD, text)
+
+
+def rapidocr_text():
+    """True when caption OCR runs on RapidOCR (Linux / Windows, or REPLACE_PRODUCT_OCR_BACKEND=rapidocr).
+
+    The 2026-12-01 RapidOCR fixes (respace, clause boundaries in the word map) apply only then; with macOS Vision every
+    result is exactly what it was before them, so Mac runs of this skill are not changed."""
+    return not cc.use_vision_ocr()
+
+
+def clause_tokens(text):
+    """Words plus one BOUNDARY token per run of . ! ? ; : , -- "a liquid dropper. Stillingia" stays two clauses."""
+    out = []
+    for m in re.finditer(WORD + r"|[.!?;:,]+", text):
+        tok = m.group(0)
+        if re.fullmatch(WORD, tok):
+            out.append(tok)
+        elif out and out[-1] != BOUNDARY:
+            out.append(BOUNDARY)
+    return out
 
 
 # common words never rewritten on their own (a two-word swap "bottle and" -> "box from" must not turn every "and" into "from")
@@ -52,19 +76,28 @@ STOP = {
 }
 
 
-def word_map(lyrics_map):
-    """{old lower word: new word} from the replace operations of every changed, non-deleted line."""
+def word_map(lyrics_map, clauses=None):
+    """{old lower word: new word} from the replace operations of every changed, non-deleted line.
+    clauses: split the diff at sentence punctuation; default on with RapidOCR only (macOS Vision unchanged)."""
+    split = clause_tokens if (rapidocr_text() if clauses is None else clauses) else tokens
     out = {}
     for row in lyrics_map.get('lines', []):
         if not row.get('changed') or row.get('deleted'):
             continue
         # lyric_original is the real lyric; original_text may be the ASR hearing ("quickly ash", "for her still
         # injure") which mapped "ash" -> "root" and "a" -> "her" on film 2799042573824154
-        a, b = tokens(row.get('lyric_original') or row['original_text']), tokens(row['revised_text'])
+        # sentence punctuation is kept as a boundary token: without it "a liquid dropper. Stillingia ..." ->
+        # "a stick pack. Burdock ..." diffed into one phrase "dropper stillingia" -> "stick pack Burdock" and the caption
+        # line "A LIQUID DROPPER" (the line breaks at the full stop) never matched (992230357227349, 2026-12-01)
+        a = split(row.get('lyric_original') or row['original_text'])
+        b = split(row['revised_text'])
         for tag, i0, i1, j0, j1 in difflib.SequenceMatcher(None, [t.lower() for t in a], [t.lower() for t in b], autojunk=False).get_opcodes():
             if tag != 'replace':
                 continue
-            old, new = a[i0:i1], b[j0:j1]
+            old = [t for t in a[i0:i1] if t != BOUNDARY]
+            new = [t for t in b[j0:j1] if t != BOUNDARY]
+            if not old or not new:
+                continue
             # single words map alone; anything longer maps only as the whole phrase ("half a dropper" word by word
             # turned every caption "a" into "stick", and "your body" into "pack body")
             out[' '.join(old).lower()] = ' '.join(new)
@@ -176,6 +209,51 @@ def sung_word(token, vocab):
 def lyric_vocab(lyrics_map):
     return {t.lower() for row in lyrics_map.get('lines', []) for key in ('original_text', 'lyric_original', 'revised_text')
             for t in tokens(row.get(key) or '')}
+
+
+def _split_into_words(core, vocab, longest):
+    """Fewest lyric words that spell `core` end to end, as slices of `core`; None if they cannot."""
+    low = core.lower()
+    n = len(low)
+    best = [None] * (n + 1)          # best[i]: fewest words covering low[:i], with the cut before the last one
+    best[0] = (0, -1)
+    for i in range(1, n + 1):
+        for j in range(max(0, i - longest), i):
+            if best[j] is not None and low[j:i] in vocab and (best[i] is None or best[j][0] + 1 < best[i][0]):
+                best[i] = (best[j][0] + 1, j)
+    if best[n] is None:
+        return None
+    cuts, i = [], n
+    while i > 0:
+        j = best[i][1]
+        cuts.append(core[j:i])
+        i = j
+    return cuts[::-1]
+
+
+def respace(text, vocab):
+    """Put back the spaces Linux RapidOCR drops between tightly set all-caps caption words, from the lyric words:
+    'PRICKLYASHBARKRESTARTS' -> 'PRICKLY ASH BARK RESTARTS', 'I PUTASMALLDARK' -> 'I PUT A SMALL DARK'.
+
+    macOS Vision keeps those spaces; RapidOCR does not, and the run-together line then looked like a lone all-caps
+    watermark word and matched no word of the map, so 48 kept frames of 992230357227349 (2026-12-01) kept the
+    competitor's caption. A token that is already a lyric word, is short, or cannot be spelled end to end by lyric
+    words is left exactly as read."""
+    if not vocab:
+        return text
+    longest = max(len(v) for v in vocab)
+
+    def fix(m):
+        tok = m.group(0)
+        lead = re.match(r"^[^A-Za-z0-9áéíóúñüÁÉÍÓÚÑÜ]*", tok).group(0)
+        trail = re.search(r"[^A-Za-z0-9áéíóúñüÁÉÍÓÚÑÜ]*$", tok).group(0)
+        core = tok[len(lead):len(tok) - len(trail)] if trail else tok[len(lead):]
+        if len(core) < 6 or core.lower() in vocab or not re.fullmatch(WORD, core):
+            return tok
+        parts = _split_into_words(core, vocab, longest)
+        return lead + ' '.join(parts) + trail if parts and len(parts) > 1 else tok
+
+    return re.sub(r'\S+', fix, text)
 
 
 def box_pad(white, run):
@@ -296,6 +374,7 @@ def prepare(master, lyrics_map_path, graft_report_path, edit_plan_path, work, fp
     windows = json.loads(Path(graft_report_path).read_text(encoding='utf-8')).get('windows', [])
     mapping = word_map(lyrics_map)
     vocab = lyric_vocab(lyrics_map)
+    fix_spaces = rapidocr_text()           # macOS Vision keeps the spaces: its text is used exactly as read
     plan = json.loads(Path(edit_plan_path).read_text(encoding='utf-8')) if edit_plan_path else {}
     generated = [(round(float(r['source_start']) * fps), round(float(r['source_end']) * fps)) for r in plan.get('replacements', [])]
     spans = spans_to_check(windows, fps, frame_count, [] if include_generated else generated)
@@ -310,7 +389,7 @@ def prepare(master, lyrics_map_path, graft_report_path, edit_plan_path, work, fp
         for d in scan['detections']:
             if not cc.is_caption(d['bbox'], W, H) or d.get('confidence', 1) < 0.5:
                 continue
-            text = d['text']
+            text = respace(d['text'], vocab) if fix_spaces else d['text']   # RapidOCR runs all-caps words together
             letters = re.sub(r'[^A-Za-z]', '', text)
             if letters.isupper() and len(re.findall(r'[A-Za-z]{2,}', text)) == 1 and len(letters) >= 6:
                 continue        # an all-caps lone brand word is the floating watermark: watermark_stamp covers it

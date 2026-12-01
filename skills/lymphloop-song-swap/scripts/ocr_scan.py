@@ -26,6 +26,20 @@ import numpy as np
 _OCR_ENGINE = None
 
 
+def ocr_threads() -> int | None:
+    """ONNX Runtime threads per RapidOCR session, from REPLACE_PRODUCT_OCR_THREADS or OMP_NUM_THREADS.
+
+    ONNX Runtime ignores OMP_NUM_THREADS and opens one thread per core for each of its three sessions (det, cls, rec).
+    With several runs on one 16-core server that was ~55 threads per scan and a load of 40 (2026-12-01), so the
+    worker's own thread budget is passed through explicitly. None (unset) keeps RapidOCR's default.
+    """
+    for key in ('REPLACE_PRODUCT_OCR_THREADS', 'OMP_NUM_THREADS'):
+        raw = os.environ.get(key, '').strip()
+        if raw.isdigit() and int(raw) > 0:
+            return int(raw)
+    return None
+
+
 def _get_ocr():
     global _OCR_ENGINE
     if _OCR_ENGINE is None:
@@ -36,7 +50,8 @@ def _get_ocr():
                 "rapidocr-onnxruntime is required for cross-platform OCR on Windows/Linux; "
                 "install via `pip install rapidocr-onnxruntime` or run `scripts/bootstrap.py`"
             ) from exc
-        _OCR_ENGINE = RapidOCR()
+        threads = ocr_threads()
+        _OCR_ENGINE = RapidOCR(intra_op_num_threads=threads, inter_op_num_threads=1) if threads else RapidOCR()
     return _OCR_ENGINE
 
 
