@@ -68,10 +68,13 @@ def caption_box(d, W, H):
 
 def caption_lines(scan, sung):
     """{frame: [bbox]} of the caption lines of one span; frames OCR missed inside a line keep the nearest boxes."""
+    from caption_fix import rapidocr_text, respace
     W, H = scan['width'], scan['height']
     cy = lambda b: (b[1] + b[3] / 2) / H
+    # RapidOCR runs all-caps caption words together ("PRICKLYASHBARK..."); macOS Vision text is used exactly as read
+    text = (lambda d: respace(d['text'], sung)) if rapidocr_text() else (lambda d: d['text'])
     cand = [d for d in scan['detections'] if d.get('confidence', 1) >= .5 and caption_box(d, W, H)
-            and not watermark_word(d['text']) and says(d['text'], sung) and not product_print(d['text'], sung)]
+            and not watermark_word(text(d)) and says(text(d), sung) and not product_print(text(d), sung)]
     if not cand:
         return {}, None
     band = sorted(cy(d['bbox']) for d in cand)[len(cand) // 2]
