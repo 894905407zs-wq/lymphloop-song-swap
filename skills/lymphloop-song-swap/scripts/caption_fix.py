@@ -256,6 +256,49 @@ def respace(text, vocab):
     return re.sub(r'\S+', fix, text)
 
 
+def ocr_line(text, vocab):
+    """RapidOCR text of one caption line made comparable with the lyrics: a slash or bar read between two words
+    ("PRICKLY/ASH GETS", 1717935183229541) becomes a space, then respace() puts back dropped spaces."""
+    return respace(re.sub(r"(?<=[A-Za-z])[/\\|]+(?=[A-Za-z])", ' ', text), vocab)
+
+
+def caption_rows(lines):
+    """(row centres, median letter-box height) of the multi-word caption lines of a film: [(text, bbox)]."""
+    rows = [(y + h / 2, h) for text, (x, y, w, h) in lines if len(re.findall(r'[A-Za-z]{2,}', text)) >= 2]
+    if not rows:
+        return [], 0
+    return [c for c, _ in rows], float(np.median([h for _, h in rows]))
+
+
+def on_caption_row(bbox, rows):
+    """A lone word sitting on a row where multi-word captions are, at caption letter height, is a caption word
+    (karaoke lines build up one word at a time: "STILLINGIA", "PRICKLY"), not the floating brand watermark."""
+    centres, height = rows
+    if not centres:
+        return False
+    x, y, w, h = bbox
+    return h >= .7 * height and min(abs(y + h / 2 - c) for c in centres) <= .6 * height
+
+
+def karaoke_tail(text, key):
+    """(char start, n) when `text` ends with the first n (not all) words of the phrase `key`: a karaoke caption still
+    building up ("HALF", "HALF A" -- RapidOCR "HALFA" -- before "HALF A DROPPER"). None otherwise."""
+    words = key.split()
+    toks = [(m.start(), m.group(0)) for m in re.finditer(r'\S+', text)]
+    for n in range(len(words) - 1, 0, -1):
+        want = ''.join(words[:n])
+        if len(want) < 3 or want in STOP:
+            continue
+        acc = ''
+        for start, tok in reversed(toks):
+            acc = re.sub(r"[^a-z0-9áéíóúñü']", '', tok.lower()) + acc
+            if acc == want:
+                return start, n
+            if len(acc) >= len(want):
+                break
+    return None
+
+
 def box_pad(white, run):
     """Space between the highlight box edge and its letters: box width minus the letters' extent, halved."""
     cols = np.flatnonzero(white[:, run[0]:run[1]].any(axis=0))
@@ -380,28 +423,58 @@ def prepare(master, lyrics_map_path, graft_report_path, edit_plan_path, work, fp
     spans = spans_to_check(windows, fps, frame_count, [] if include_generated else generated)
     edits, found = {}, []
     work = Path(work); work.mkdir(parents=True, exist_ok=True)
+    scans = []
     for a, b in spans:
         clip = work / f'span-{a}.mp4'
         subprocess.run([cc.FFMPEG, '-v', 'error', '-y', '-ss', f'{a / fps:.6f}', '-i', str(master), '-frames:v', str(b - a),
                         '-an', '-c:v', 'libx264', '-crf', '4', str(clip)], check=True)
         scan = cc._scan(clip, work)
         W, H = scan['width'], scan['height']
-        for d in scan['detections']:
-            if not cc.is_caption(d['bbox'], W, H) or d.get('confidence', 1) < 0.5:
-                continue
-            text = respace(d['text'], vocab) if fix_spaces else d['text']   # RapidOCR runs all-caps words together
+        dets = [d for d in scan['detections'] if cc.is_caption(d['bbox'], W, H) and d.get('confidence', 1) >= 0.5]
+        for d in dets:
+            d['line'] = ocr_line(d['text'], vocab) if fix_spaces else d['text']   # RapidOCR runs all-caps words together
+        scans.append((a, dets))
+    # RapidOCR only (2026-12-02, 1717935183229541): lone caption words on the caption rows, and karaoke build-up lines
+    rows = caption_rows([(d['line'], d['bbox']) for _, dets in scans for d in dets]) if fix_spaces else ([], 0)
+    phrases = [k for k in mapping if ' ' in k] if fix_spaces else []
+    for a, dets in scans:
+        full = [(d['frame'], d['bbox'], k) for d in dets for k in phrases if re.search(r'\b' + re.escape(k) + r'\b', d['line'].lower())]
+        for d in dets:
+            text = d['line']
             letters = re.sub(r'[^A-Za-z]', '', text)
-            if letters.isupper() and len(re.findall(r'[A-Za-z]{2,}', text)) == 1 and len(letters) >= 6:
+            if letters.isupper() and len(re.findall(r'[A-Za-z]{2,}', text)) == 1 and len(letters) >= 6 \
+                    and not (fix_spaces and on_caption_row(d['bbox'], rows)):
                 continue        # an all-caps lone brand word is the floating watermark: watermark_stamp covers it
             lowered = text.lower()
             hit = [k for k in sorted(mapping, key=len, reverse=True) if re.search(r'\b' + re.escape(k) + r'\b', lowered)]
-            if not hit:
+            spans_ = word_edits(text, mapping)
+            tail_added = False
+            for k in phrases:                    # a karaoke line still building up a replaced phrase
+                tail = karaoke_tail(text, k)
+                if not tail or not any(k2 == k and d['frame'] < f2 <= d['frame'] + 2 * fps
+                                       and abs(d['bbox'][1] + d['bbox'][3] / 2 - (bb[1] + bb[3] / 2)) <= .6 * max(bb[3], 1)
+                                       for f2, bb, k2 in full):
+                    continue
+                start, n = tail
+                end = len(text.rstrip(' .,!?;:'))
+                new_words = mapping[k].split()
+                rep = ' '.join(new_words[:max(1, round(n * len(new_words) / len(k.split())))])
+                if all(end <= s0 or start >= s1 for s0, s1, _ in spans_):
+                    spans_.append((start, end, match_case(text[start:end].replace(' ', ''), rep)))
+                    tail_added = True
+                break
+            if not hit and not tail_added:
                 continue
-            new = text
-            for k in hit:
-                new = re.sub(r'(?i)\b' + re.escape(k) + r'\b', lambda m, k=k: match_case(m.group(0), mapping[k]), new)
+            if tail_added:                       # RapidOCR only: the line is rewritten span by span
+                new = text
+                for s0, s1, rep in sorted(spans_, reverse=True):
+                    new = new[:s0] + rep + new[s1:]
+            else:                                # exactly as before (macOS Vision never gets here with a tail)
+                new = text
+                for k in hit:
+                    new = re.sub(r'(?i)\b' + re.escape(k) + r'\b', lambda m, k=k: match_case(m.group(0), mapping[k]), new)
             frame = a + d['frame']
-            edits.setdefault(frame, []).append({'box': d['bbox'], 'old': text, 'new': new, 'spans': word_edits(text, mapping)})
+            edits.setdefault(frame, []).append({'box': d['bbox'], 'old': text, 'new': new, 'spans': sorted(spans_)})
             found.append({'frame': frame, 'old': text, 'new': new})
     return {'edits': edits, 'found': found, 'mapping': mapping, 'vocab': vocab, 'spans': spans}
 
