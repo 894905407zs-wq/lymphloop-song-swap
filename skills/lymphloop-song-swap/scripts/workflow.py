@@ -57,6 +57,15 @@ def media_tools(fetch=False):
     raise ValueError("FFmpeg/FFprobe unavailable. Run doctor --fetch-media-tools only if downloads are allowed.")
 
 
+def h264_encode_args(crf=14, preset="medium"):
+    """Prefer Apple Silicon VideoToolbox hardware H.264 on macOS unless REPLACE_PRODUCT_HW_ENCODE=0."""
+    hw = os.environ.get("REPLACE_PRODUCT_HW_ENCODE", "1").strip().lower()
+    if sys.platform == "darwin" and hw not in {"0", "false", "no", "off"}:
+        q = 76 if crf <= 13 else (72 if crf <= 15 else 68)
+        return ["-c:v", "h264_videotoolbox", "-q:v", str(q), "-allow_sw", "1", "-bf", "0"]
+    return ["-c:v", "libx264", "-preset", preset, "-crf", str(crf)]
+
+
 def probe(path, ffprobe):
     result = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
                             check=True, capture_output=True, text=True)
@@ -572,7 +581,7 @@ def render(args):
     ff_threads = os.environ.get("REPLACE_PRODUCT_FFMPEG_THREADS")
     if ff_threads:
         command += ["-threads", str(int(ff_threads))]
-    command += ["-frames:v", str(frames), "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+    command += ["-frames:v", str(frames), *h264_encode_args(crf=18, preset="medium"),
                 "-pix_fmt", "yuv420p", "-r", f"{fps:.12f}", "-movflags", "+faststart", str(output)]
     subprocess.run(command, check=True)
     final = probe(output, ffprobe)

@@ -151,7 +151,7 @@ def ensure_cfr30(source, output):
             ffmpeg, '-y', '-hide_banner', '-loglevel', 'error', *thread_args,
             '-i', str(source),
             '-map', '0:v:0', *audio_args,
-            '-c:v', 'libx264', '-preset', 'medium', '-crf', '14',
+            *workflow.h264_encode_args(crf=14, preset='medium'),
             '-pix_fmt', 'yuv420p', '-r', '30', '-fps_mode', 'cfr',
             '-video_track_timescale', '30000',
             '-movflags', '+faststart', str(partial),
@@ -262,8 +262,8 @@ def prepare(source, run):
         ff_threads = os.environ.get('REPLACE_PRODUCT_FFMPEG_THREADS')
         thread_args = ['-threads', str(int(ff_threads))] if ff_threads else []
         subprocess.run([ffmpeg, '-y', '-hide_banner', '-loglevel', 'error', *thread_args, '-i', str(source),
-            '-map', '0:v:0', '-map', '0:a?', '-vf', draw, '-c:v', 'libx264', '-preset', 'fast',
-            '-crf', '18', '-pix_fmt', 'yuv420p', '-r', str(info['fps']), '-fps_mode', 'cfr', '-c:a', 'copy',
+            '-map', '0:v:0', '-map', '0:a?', '-vf', draw, *workflow.h264_encode_args(crf=18, preset='fast'),
+            '-pix_fmt', 'yuv420p', '-r', str(info['fps']), '-fps_mode', 'cfr', '-c:a', 'copy',
             '-movflags', '+faststart', str(partial)], check=True, cwd=ROOT)
         output_info = probe_cfr(partial, ffprobe)
         if output_info['fps'] != info['fps'] or output_info['frame_count'] != info['frame_count']:
