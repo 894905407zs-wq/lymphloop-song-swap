@@ -17,7 +17,7 @@ import re
 import subprocess
 import tempfile
 
-from workflow import media_tools, probe
+from workflow import h264_encode_args, media_tools, probe
 from runtime_state import atomic_json, file_sha256 as file_hash
 
 
@@ -153,7 +153,7 @@ def main() -> None:
                                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
         enc = subprocess.Popen([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", rate,
                                 "-i", "-", "-i", str(args.audio), "-map", "0:v:0", "-map", "1:a:0",
-                                "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-pix_fmt", "yuv420p",
+                                *h264_encode_args(crf=12, preset="medium"), "-pix_fmt", "yuv420p",
                                 "-af", f"apad,atrim=0:{expected_duration:.6f}", "-c:a", "aac", "-b:a", "192k",
                                 "-movflags", "+faststart", str(final)], stdin=subprocess.PIPE)
         size, i, out_i, words = W * H * 3, 0, 0, 0
