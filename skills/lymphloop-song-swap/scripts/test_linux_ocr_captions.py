@@ -48,13 +48,13 @@ DETECTIONS = [
 ]
 
 
-def run_prepare(detections=DETECTIONS):
+def run_prepare(detections=DETECTIONS, lyrics=LYRICS):
     """caption_fix.prepare() over one span whose OCR scan is `detections` (ffmpeg and the scanner are mocked)."""
     import json, tempfile
     from pathlib import Path
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        (tmp / 'lyrics.json').write_text(json.dumps(LYRICS), encoding='utf-8')
+        (tmp / 'lyrics.json').write_text(json.dumps(lyrics), encoding='utf-8')
         (tmp / 'graft.json').write_text(json.dumps({'windows': [{'start_s': 1.0, 'end_s': 1.05}]}), encoding='utf-8')
         scan = {'width': 720, 'height': 1280, 'frame_count': 3, 'detections': detections}
         with mock.patch.object(caption_fix.subprocess, 'run'), mock.patch.object(caption_fix.cc, '_scan', return_value=scan):
@@ -122,6 +122,57 @@ class CaptionLinesOnRapidOcrTextTests(OnRapidOcr):
         self.assertEqual(lines, {0: [[150, 900, 420, 40]]})
 
 
+# 1717935183229541 (2026-12-02): word-by-word karaoke captions on a 720x1280 film, read by RapidOCR
+KARAOKE_LYRICS = {'lines': [
+    {'id': 'C2', 'start': 195.7, 'end': 205.78, 'changed': True, 'deleted': False,
+     'original_text': 'Stillingia breaks the waste down, prickly ash gets the flow moving, Lymphoria, half a dropper under your tongue',
+     'revised_text': 'Dandelion breaks the waste down, burdock root gets the flow moving, LymphLoop, just sip one liquid stick pack'},
+    {'id': 'C3', 'start': 335.36, 'end': 344.16, 'changed': True, 'deleted': False,
+     'original_text': 'Stillingia, cleavers, prickly ash, red clover, half a dropper morning and night',
+     'revised_text': 'Dandelion, cleavers, burdock root, red clover, one stick pack morning and night'},
+]}
+KARAOKE = [
+    {'frame': 0, 'text': 'STILLINGIA', 'confidence': .98, 'bbox': [207, 827, 185, 35]},          # lone word, caption row
+    {'frame': 1, 'text': 'STILLINGIA BREAKS', 'confidence': .98, 'bbox': [150, 827, 300, 35]},
+    {'frame': 2, 'text': 'PRICKLY', 'confidence': .97, 'bbox': [211, 827, 140, 36]},
+    {'frame': 3, 'text': 'PRICKLY/ASH GETS', 'confidence': .97, 'bbox': [150, 827, 320, 36]},   # slash read between words
+    {'frame': 4, 'text': 'HALF', 'confidence': .97, 'bbox': [270, 829, 80, 33]},                # karaoke build-up
+    {'frame': 5, 'text': 'HALFA', 'confidence': .97, 'bbox': [260, 829, 100, 33]},
+    {'frame': 6, 'text': 'HALF A DROPPER', 'confidence': .97, 'bbox': [200, 829, 260, 33]},
+    {'frame': 7, 'text': 'LYMPHORIA', 'confidence': .99, 'bbox': [250, 1042, 130, 26]},          # floating watermark
+    {'frame': 8, 'text': 'HALF', 'confidence': .97, 'bbox': [270, 829, 80, 33]},                # no full phrase after it
+]
+
+
+class KaraokeCaptionTests(OnRapidOcr):
+    def test_lone_words_slash_and_build_up_lines_are_rewritten(self):
+        prep = run_prepare(KARAOKE, KARAOKE_LYRICS)
+        by_frame = {f['frame'] - 15: (f['old'], f['new']) for f in prep['found']}     # span starts at frame 15 (0.5 s)
+        self.assertEqual(by_frame[0], ('STILLINGIA', 'DANDELION'))
+        self.assertEqual(by_frame[1], ('STILLINGIA BREAKS', 'DANDELION BREAKS'))
+        self.assertEqual(by_frame[2], ('PRICKLY', 'BURDOCK'))
+        self.assertEqual(by_frame[3], ('PRICKLY ASH GETS', 'BURDOCK ROOT GETS'))
+        self.assertEqual(by_frame[4], ('HALF', 'ONE'))
+        self.assertEqual(by_frame[5], ('HALFA', 'ONE STICK'))
+        self.assertEqual(by_frame[6], ('HALF A DROPPER', 'ONE STICK PACK'))
+        self.assertNotIn(7, by_frame)                    # the floating watermark is still left to watermark_stamp
+        self.assertNotIn(8, by_frame)                    # "HALF" with no "HALF A DROPPER" after it is left alone
+        edit = next(e for es in prep['edits'].values() for e in es if e['old'] == 'PRICKLY ASH GETS')
+        self.assertEqual(edit['spans'], [(0, 11, 'BURDOCK ROOT')])   # one phrase, GETS untouched
+
+    def test_karaoke_tail(self):
+        self.assertEqual(caption_fix.karaoke_tail('HALFA', 'half a dropper'), (0, 2))
+        self.assertEqual(caption_fix.karaoke_tail('UNDER HALF', 'half a dropper'), (6, 1))
+        self.assertIsNone(caption_fix.karaoke_tail('HALF A DROPPER', 'half a dropper'))
+        self.assertIsNone(caption_fix.karaoke_tail('A', 'a liquid dropper'))           # a lone "a" is never a tail
+
+    def test_caption_rows(self):
+        rows = caption_fix.caption_rows([('STILLINGIA BREAKS', [150, 827, 300, 35]), ('X', [0, 0, 10, 10])])
+        self.assertTrue(caption_fix.on_caption_row([207, 827, 185, 35], rows))
+        self.assertFalse(caption_fix.on_caption_row([250, 1042, 130, 26], rows))
+        self.assertFalse(caption_fix.on_caption_row([207, 827, 185, 35], ([], 0)))
+
+
 class VisionUnchangedTests(unittest.TestCase):
     """macOS Vision runs keep the results they had before the RapidOCR fixes (user, 2026-12-01: Mac users unaffected)."""
 
@@ -145,6 +196,12 @@ class VisionUnchangedTests(unittest.TestCase):
         found = {f['old']: f['new'] for f in run_prepare(spaced)['found']}
         self.assertEqual(found, {'PRICKLY ASH BARK RESTARTS': 'BURDOCK ROOT RESTARTS',
                                  'LYMPHORIA IS FOUR HERBS IN': 'LYMPHLOOP IS FOUR HERBS IN'})
+
+    def test_karaoke_lines_as_before(self):
+        found = {(f['frame'] - 15, f['old']): f['new'] for f in run_prepare(KARAOKE, KARAOKE_LYRICS)['found']}
+        self.assertEqual(found, {(1, 'STILLINGIA BREAKS'): 'DANDELION BREAKS',
+                                 (3, 'PRICKLY/ASH GETS'): 'BURDOCK/ROOT GETS',
+                                 (6, 'HALF A DROPPER'): 'ONE STICK PACK'})   # lone words and build-up lines skipped, as before
 
     def test_caption_lines_use_the_text_as_read(self):
         scan = {'width': 720, 'height': 1280, 'detections': [
